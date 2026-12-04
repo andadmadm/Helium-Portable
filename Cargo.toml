@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
-# 只保留构建引擎（CLI），不含 Tauri 图形界面。
-# Keep only the build engine CLI; the Tauri GUI (builder-app) is not needed here.
+# 只有构建引擎本体；上游的 Tauri 图形界面（builder-app）在这里用不到，已剔除。
 members = ["crates/portable-builder"]
 
 [workspace.package]

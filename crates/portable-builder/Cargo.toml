@@ -3,7 +3,7 @@ name = "portable-builder"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ChromiumPortable build engine (Rust port of portable_builder/)"
+description = "Chromium 系浏览器的便携版构建引擎（解包、注入 Chrome++、打包、发布）"
 
 [lib]
 name = "portable_builder"

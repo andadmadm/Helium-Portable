@@ -1,13 +1,12 @@
-//! ChromiumPortable build engine - Rust port of the Python `portable_builder` package.
+//! ChromiumPortable 构建引擎（Rust）。
 //!
-//! Contract of record: docs/MIGRATION_RUST_TAURI.md
-//! - S1: frozen CLI/env/log conventions (must not change)
-//! - S4: per-module porting semantics
-//! - S9: migration waves; each module names its owning wave in its doc comment.
+//! 职责很窄：把上游 Chromium 系浏览器的安装包解开，重排成便携目录结构，
+//! 注入 Chrome++（`version.dll`），压成 7z，并生成 GitHub Release 所需的元数据。
 //!
-//! Crate rules:
-//! - sync only, no async runtime (decision A, S2.2)
-//! - no tauri/GUI dependencies
+//! 约定：
+//! - 全同步实现，不引入 async 运行时
+//! - 不含 GUI 依赖（上游的 Tauri 界面已剔除）
+//! - 通过环境变量（`GITHUB_ENV` / `GITHUB_OUTPUT`）与 CI 通信
 
 pub mod brave_bundle;
 pub mod builder;

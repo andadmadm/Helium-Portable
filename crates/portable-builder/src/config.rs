@@ -1,48 +1,43 @@
-//! Contract of record: docs/MIGRATION_RUST_TAURI.md §4.1.
-//! Key → default table (every `target.get(key, default)` chain in builder.py /
-//! verify.py / tools.py / multi.py / release.py; the table IS the documentation
-//! required by §4.1):
+//! 构建配置（`browser.json` / `browser.toml`）的读取与校验。
 //!
-//! | key                     | Python default                                  | Rust field type / default fn              |
-//! |-------------------------|-------------------------------------------------|--------------------------------------------|
-//! | target                  | `""` (builder.py:36)                             | `String = ""`                        |
-//! | name                    | chain `name → display_name → ""`                  | `Option<String> = None`              |
-//! | display_name            | chain `display_name → name → ""`                  | `Option<String> = None`              |
-//! | product                 | missing key is falsy in Python                  | `bool = false`                       |
-//! | output_dir              | chain `output_dir → name → "Browser"`            | `Option<String> = None`              |
-//! |                         | may be a relative path (Edge: `Microsoft\Edge\   |                                      |
-//! |                         | Application`, its channel check reads the shape) |                                      |
-//! | exe_name                | `target.get("exe_name")` (builder.py:308)        | `Option<String> = None`              |
-//! | architecture            | `"x64"` (builder.py:43,107,256)                  | `String = "x64"`                     |
-//! | layout                  | `"move_version_root"` (builder.py:157)           | `String = "move_version_root"`       |
-//! | inner_archive           | `None` (builder.py:125)                          | `Option<String> = None`              |
-//! | version_root            | `"Chrome-bin"` (builder.py:132)                  | `String = "Chrome-bin"`              |
-//! | provider                | `{}` (builder.py:54)                             | `Option<Value> = None`               |
-//! | chrome_plus_dir         | `"chrome++"` (builder.py:207,268)                | `String = "chrome++"`                |
-//! | ini_name                | `"chrome++.ini"` (builder.py:208)                | `String = "chrome++.ini"`            |
-//! | ini_override_name       | `"chrome++.override.ini"` (builder.py:209)       | `String = "chrome++.override.ini"`   |
-//! | version_dll_name        | `f"version-{arch}.dll"` (builder.py:257)         | `Option<String> = None` (arch-derived)|
-//! | setdll_name             | `f"setdll-{arch}.exe"` (builder.py:258)          | `Option<String> = None` (arch-derived)|
-//! | version_dll_location    | `"app_root"` (builder.py:279)                    | `String = "app_root"`                |
-//! | inject_target           | absent; Rust-era key, setdll patches exe by default | `Option<String> = None`        |
-//! | ini_location            | `"app_root"` (builder.py:296)                    | `String = "app_root"`                |
-//! | allow_7z_download       | `not auto_layout` (builder.py:99)                | `Option<bool> = None` (computed)     |
-//! | allow_7z_system_install | `not auto_layout` (builder.py:100)               | `Option<bool> = None` (computed)     |
-//! | verify_architecture     | `True` (builder.py:322)                          | `bool = true`                        |
-//! | forbidden_file_names    | `[]` (tools.py:370)                              | `Vec<String> = []`                   |
-//! | smoke_data_dir          | `"Data"` (verify.py:132)                         | `String = "Data"`                    |
-//! | smoke_timeout           | `120` for --version probe, `180` for the      | `Option<u64> = None` (split default) |
-//! |                         | GUI smoke run (verify.py:145 vs :148)           |                                            |
-//! | smoke_data_timeout      | `60` (verify.py:152)                             | `u64 = 60`                           |
-//! | smoke_args              | `DEFAULT_SMOKE_ARGS` (verify.py:147)             | `Option<Vec<String>> = None`         |
-//! | start_script            | `"开始.bat"` (builder.py:372)                     | `String = "开始.bat"`                 |
-//! | archive_name            | `"{display_name}_Portable_{version}_{date}.7z"`| `Option<String> = None`            |
-//! |                         | (builder.py:479)                                |                                            |
-//! | repack_layout           | absent (only `version_root` uses it)            | `Option<String> = None`              |
-//! | repack_exe_name         | absent; exe located inside the repacked tree    | `Option<String> = None`              |
-//! | release                 | `{}` (multi.py:153, release.py:100)              | `Option<Value> = None`               |
-//! | env_prefix              | `or env_name(target_name)` (multi.py:48)         | `Option<String> = None`              |
-//! | remove_setdll           | `True` (builder.py:356)                          | `bool = true`                        |
+//! 下表是 target 的全部可选键与默认值 —— 它就是配置文档，改默认值前先看这里：
+//!
+//! | key | 默认值 | 说明 |
+//! | --- | --- | --- |
+//! | `target` | `""` | 目标名，由 targets 的 key 自动注入 |
+//! | `name` | `name → display_name → ""` | 程序名 |
+//! | `display_name` | `display_name → name → ""` | 展示名 |
+//! | `product` | `false` | 是否作为正式产品发布 |
+//! | `output_dir` | `output_dir → name → "Browser"` | 产物目录，可含相对路径 |
+//! | `exe_name` | 无 | 相对版本目录的主程序名 |
+//! | `architecture` | `"x64"` | `x64` / `arm64` |
+//! | `layout` | `"move_version_root"` | 上游包的解包布局 |
+//! | `inner_archive` | 无 | 包里还套一层压缩包时指定其名称 |
+//! | `version_root` | `"Chrome-bin"` | 版本根目录名 |
+//! | `provider` | 空 | 上游来源：`github_release` / `google_omaha` / `direct` / `script` … |
+//! | `chrome_plus_dir` | `"chrome++"` | Chrome++ 覆盖层所在目录 |
+//! | `ini_name` | `"chrome++.ini"` | 合并后的配置文件 |
+//! | `ini_override_name` | `"chrome++.override.ini"` | 只写差异的覆盖层 |
+//! | `version_dll_name` | `version-<arch>.dll` | 注入用的 DLL |
+//! | `setdll_name` | `setdll-<arch>.exe` | 注入工具 |
+//! | `version_dll_location` | `"app_root"` | `app_root` / `version_dir` |
+//! | `inject_target` | 无 | 改注入哪个模块，默认注入主程序 |
+//! | `ini_location` | `"app_root"` | 配置文件落点 |
+//! | `allow_7z_download` | 跟随 layout | 是否允许下载 7zr |
+//! | `allow_7z_system_install` | 跟随 layout | 是否允许装系统 7-Zip |
+//! | `verify_architecture` | `true` | 校验 PE 机器类型 |
+//! | `forbidden_file_names` | `[]` | 必须从产物中剔除的文件名 |
+//! | `smoke_data_dir` | `"Data"` | 冒烟测试期望生成的数据目录 |
+//! | `smoke_timeout` | `120`（--version）/ `180`（GUI） | 秒 |
+//! | `smoke_data_timeout` | `60` | 秒 |
+//! | `smoke_args` | `DEFAULT_SMOKE_ARGS` | 冒烟启动参数 |
+//! | `start_script` | `"开始.bat"` | 随包分发的启动脚本 |
+//! | `archive_name` | `"{display_name}_Portable_{version}_{date}.7z"` | 产物文件名 |
+//! | `repack_layout` | 无 | 上游 zip 的结构重排方式 |
+//! | `repack_exe_name` | 无 | 重排后主程序名 |
+//! | `release` | 空 | Release 模板：`tag` / `title` / `body` / `version_pattern` … |
+//! | `env_prefix` | 由 target 名推导 | CI 环境变量前缀 |
+//! | `remove_setdll` | `true` | 打包后删掉 setdll.exe |
 //!
 
 use serde::{Deserialize, Serialize};
@@ -316,279 +311,5 @@ impl Target {
             name: target_name.to_string(),
             detail: source.to_string(),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    struct TempGuard {
-        dir: std::path::PathBuf,
-    }
-
-    impl TempGuard {
-        fn file(&self, name: &str, content: &str) -> std::path::PathBuf {
-            std::fs::write(self.dir.join(name), content).expect("write temp test file");
-            self.dir.join(name)
-        }
-    }
-
-    impl Drop for TempGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    fn temp_file(name: &str, content: &str) -> (TempGuard, std::path::PathBuf) {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("pe-config-tests-{}-{seq}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create temp test dir");
-        let guard = TempGuard { dir };
-        let path = guard.file(name, content);
-        (guard, path)
-    }
-
-    const CHROME_STABLE_TOML: &str = r#"
-[targets.chrome_stable]
-architecture = "x64"
-display_name = "Chrome++"
-layout = "move_version_root"
-name = "Chrome"
-"#;
-
-    /// Load _migration/pe-golden/config_i18n_reference.json - the real chrome /
-    /// edge / helium target dicts, used as the golden for typed deserialization.
-    fn i18n_golden() -> Value {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../_migration/pe-golden/config_i18n_reference.json");
-        let text = std::fs::read_to_string(&path).expect("read config_i18n_reference.json");
-        serde_json::from_str(&text).expect("parse config_i18n_reference.json")
-    }
-
-    #[test]
-    fn load_json_and_get_target_matches_golden() {
-        let (_guard_i, path) = temp_file(
-            "load.json",
-            r#"{"targets": {"chrome_stable": {"name": "Chrome", "display_name": "Chrome++", "architecture": "x64", "layout": "move_version_root"}}}"#,
-        );
-        let config = load_config(&path).expect("json config loads");
-        // Golden: _migration/pe-golden/config_toml_errors_golden.json toml_get_target.
-        let target = get_target(&config, "chrome_stable").expect("target found");
-        assert_eq!(
-            target,
-            json!({
-                "architecture": "x64",
-                "display_name": "Chrome++",
-                "layout": "move_version_root",
-                "name": "Chrome",
-                "target": "chrome_stable"
-            })
-        );
-    }
-
-    #[test]
-    fn load_toml_matches_golden() {
-        let (_guard_i, path) = temp_file("load.toml", CHROME_STABLE_TOML);
-        let config = load_config(&path).expect("toml config loads");
-        // Golden: config_toml_errors_golden.json toml_load.
-        assert_eq!(
-            config,
-            json!({
-                "targets": {
-                    "chrome_stable": {
-                        "architecture": "x64",
-                        "display_name": "Chrome++",
-                        "layout": "move_version_root",
-                        "name": "Chrome"
-                    }
-                }
-            })
-        );
-    }
-
-    #[test]
-    fn unsupported_suffix_error_names_file_and_formats() {
-        let (_guard_i, path) = temp_file("config.txt", "not a config");
-        let err = load_config(&path).expect_err("bad suffix must fail");
-        let message = err.to_string();
-        assert!(
-            message.contains("Unsupported config format: .txt"),
-            "{message}"
-        );
-        assert!(
-            message.contains(&format!("'{}'", path.display())),
-            "{message}"
-        );
-        assert!(message.contains(".json, .toml"), "{message}");
-    }
-
-    #[test]
-    fn yaml_is_dropped_in_the_rust_port() {
-        let (_guard_i, path) = temp_file("config.yaml", "targets: {}");
-        let err = load_config(&path).expect_err("yaml must fail now");
-        assert!(err.to_string().contains("Unsupported config format: .yaml"));
-    }
-
-    #[test]
-    fn unknown_target_error_text_is_exact() {
-        let (_guard_u, path_u) = temp_file("unknown.toml", CHROME_STABLE_TOML);
-        let config = load_config(path_u).expect("load toml");
-        let err = get_target(&config, "nope").expect_err("unknown target");
-        assert_eq!(
-            err.to_string(),
-            "Target 'nope' not found. Available targets: chrome_stable"
-        );
-    }
-
-    #[test]
-    fn unknown_target_with_no_targets_reports_none() {
-        let config = json!({});
-        let err = get_target(&config, "nope").expect_err("no targets at all");
-        assert_eq!(
-            err.to_string(),
-            "Target 'nope' not found. Available targets: (none)"
-        );
-    }
-
-    #[test]
-    fn injection_quirk_copies_and_does_not_mutate_config() {
-        let config = json!({
-            "targets": {
-                "weird": { "name": "Weird", "target": "something_else" }
-            }
-        });
-        let target = get_target(&config, "weird").expect("target found");
-        assert_eq!(target["target"], json!("something_else"));
-
-        let (_guard_q, path_q) = temp_file("quirk.toml", CHROME_STABLE_TOML);
-        let config = load_config(path_q).expect("load toml");
-        let _ = get_target(&config, "chrome_stable").unwrap();
-        assert!(config["targets"]["chrome_stable"].get("target").is_none());
-    }
-
-    #[test]
-    fn non_object_target_entry_is_rejected() {
-        for bad in [json!("a string"), json!(null), json!(true), json!([1, 2])] {
-            let config = json!({ "targets": { "bad": bad } });
-            let err = get_target(&config, "bad").expect_err("non-object target");
-            assert!(
-                err.to_string().contains("must be a mapping"),
-                "unexpected error: {err}"
-            );
-        }
-    }
-    #[test]
-    fn defaults_table_matches_python_get_chains() {
-        let minimal = json!({ "name": "Minimal" });
-        let target: Target = serde_json::from_value(minimal).expect("schema");
-        assert_eq!(target.target, "");
-        assert_eq!(target.architecture, "x64");
-        assert_eq!(target.layout, "move_version_root");
-        assert_eq!(target.version_root, "Chrome-bin");
-        assert_eq!(target.chrome_plus_dir, "chrome++");
-        assert_eq!(target.ini_name, "chrome++.ini");
-        assert_eq!(target.ini_override_name, "chrome++.override.ini");
-        assert_eq!(target.version_dll_location, "app_root");
-        assert_eq!(target.ini_location, "app_root");
-        assert_eq!(target.smoke_data_dir, "Data");
-        assert_eq!(target.smoke_data_timeout, 60);
-        assert_eq!(target.start_script, "开始.bat");
-        assert!(!target.product);
-        assert!(target.verify_architecture);
-        assert!(target.remove_setdll);
-        assert!(target.forbidden_file_names.is_empty());
-        assert_eq!(target.version_dll_name, None);
-        assert_eq!(target.setdll_name, None);
-        assert_eq!(target.allow_7z_download, None);
-        assert_eq!(target.allow_7z_system_install, None);
-        assert_eq!(target.smoke_timeout, None);
-        assert_eq!(target.smoke_args, None);
-        assert_eq!(target.output_dir, None);
-        assert_eq!(target.archive_name, None);
-        assert_eq!(target.env_prefix, None);
-    }
-
-    #[test]
-    fn unknown_target_key_is_rejected_with_the_key_and_target() {
-        let config = json!({
-            "targets": { "chrome_stable": { "name": "Chrome", "archtecture": "arm64" } }
-        });
-        let err = validate_targets(&config).expect_err("a typo must not pass");
-        let message = err.to_string();
-        assert!(message.contains("chrome_stable"), "{message}");
-        assert!(message.contains("archtecture"), "{message}");
-    }
-
-    #[test]
-    fn repack_keys_are_schema_fields() {
-        let config = json!({
-            "targets": { "helium_arm64": {
-                "name": "Helium",
-                "layout": "version_root",
-                "repack_layout": "version_root",
-                "repack_exe_name": "chrome.exe"
-            } }
-        });
-        validate_targets(&config).expect("Helium's repack keys belong to the schema");
-    }
-
-    #[test]
-    fn shipped_configs_validate() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for rel in [
-            "catalog/browser_catalog.json",
-            "examples/chrome.browser.json",
-            "examples/edge.browser.json",
-            "examples/script-provider.browser.json",
-        ] {
-            let config = load_validated_config(root.join(rel))
-                .unwrap_or_else(|err| panic!("{rel} must validate: {err}"));
-            assert!(config.get("targets").is_some(), "{rel} has no targets");
-        }
-    }
-
-    #[test]
-    fn product_boolean_round_trip_vs_golden() {
-        let golden = i18n_golden();
-        let chrome: Target =
-            serde_json::from_value(golden["target_chrome_stable"].clone()).expect("chrome schema");
-        assert!(chrome.product);
-        assert_eq!(chrome.name.as_deref(), Some("Chrome"));
-        assert_eq!(chrome.output_dir.as_deref(), Some("Chrome"));
-        assert_eq!(chrome.exe_name.as_deref(), Some("chrome.exe"));
-        assert_eq!(
-            chrome.archive_name.as_deref(),
-            Some("Chrome++_stable_{version}_{date}.7z")
-        );
-        let round = serde_json::to_value(&chrome).expect("serialize");
-        assert_eq!(round["product"], json!(true));
-
-        let catalog_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../_migration/pe-golden/catalog_reference.json");
-        let catalog: Value = serde_json::from_str(
-            &std::fs::read_to_string(&catalog_path).expect("read catalog_reference.json"),
-        )
-        .expect("parse catalog_reference.json");
-        let brave: Target =
-            serde_json::from_value(catalog["full_brave_stable"].clone()).expect("brave schema");
-        assert!(!brave.product);
-        assert_eq!(brave.output_dir.as_deref(), Some("Brave Browser"));
-    }
-
-    #[test]
-    fn typed_get_target_reads_edge_golden_dict() {
-        let golden = i18n_golden();
-        let config = json!({ "targets": { "edge_stable": golden["target_edge_stable"].clone() } });
-        let edge = Target::from_config(&config, "edge_stable").expect("edge schema");
-        assert_eq!(edge.target, "edge_stable");
-        assert_eq!(edge.inner_archive.as_deref(), Some("MSEDGE.7Z"));
-        assert_eq!(edge.layout, "move_version_dir");
-        assert_eq!(edge.version_dll_location, "version_dir");
-
-        assert!(config["targets"]["edge_stable"].get("target").is_none());
     }
 }

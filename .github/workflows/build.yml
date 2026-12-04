@@ -1,18 +1,17 @@
 name: Helium Portable x64
 
-# 单仓库自包含构建：引擎源码就在本仓库 crates/ 目录里，
-# 由 Actions 现场 cargo 编译，不调用其他仓库的可复用 workflow，
-# 也不下载其他仓库发布的预编译引擎。
+# 自包含构建：引擎源码在 crates/ 里，由 Actions 现场 cargo 编译。
+# 不调用其他仓库的可复用 workflow，也不下载别人发布的预编译引擎。
 on:
   workflow_dispatch:
   schedule:
-    # 每 3 小时检查一次上游发布时间（UTC 整点后偏移，避开整点高峰）
+    # 每 3 小时检查一次上游发布时间（避开整点高峰）
     - cron: '23 */3 * * *'
   push:
     branches: [main]
-    # 这里不能用 paths 白名单：目录名 chrome++ 里的连续 + 会被当成 extglob 语法，
-    # GitHub 会直接判定整个 workflow 非法（failed to parse workflow）。
-    # 因此反过来只忽略纯文档改动，其余任何提交都触发一次验证构建。
+    # 这里不能用 paths 白名单：目录名 chrome++ 里的连续 + 会被当 extglob 解析，
+    # GitHub 会判定整个 workflow 非法（invalid paths patterns）。
+    # 因此反过来只忽略纯文档改动，其余提交都触发一次验证构建。
     paths-ignore:
       - '*.md'
       - '**/*.md'
@@ -40,10 +39,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # 自动更新的唯一判据：上游最新正式版的发布时间 vs 本仓库最近一次构建产物的时间。
-      # 两者都在本仓库内完成比对，不依赖任何其他仓库的状态。
-      - name: Compare upstream publish time with local build time
-        id: gate
+      # 唯一判据：上游最新正式版的发布时间 vs 本仓库最近一次构建的时间。
+      # 比对只用本仓库和上游的 Release 元数据，不依赖任何其他仓库的状态。
+      - name: Decide whether an update is needed
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,6 +53,7 @@ jobs:
           $upstreamName = ''
 
           try {
+            # 上游：取最新一条非 draft、非 prerelease 的发布
             $releases = @(gh api "repos/$env:UPSTREAM_REPO/releases?per_page=20" | ConvertFrom-Json)
             $stable = $releases |
               Where-Object { -not $_.draft -and -not $_.prerelease } |
@@ -68,13 +67,13 @@ jobs:
 
           $localTime = $null
           try {
+            # 本地：最近一条 Release 的发布时间，以及其资产被替换的时间，取较大者
             $raw = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=1" | ConvertFrom-Json
             $local = @($raw | Where-Object { $_ })
             if ($local.Count -gt 0) {
               $release = $local[0]
               $localTime = [DateTimeOffset]::Parse($release.published_at, $invariant)
               foreach ($asset in @($release.assets | Where-Object { $_ })) {
-                # 同版本重发时 published_at 不变，资源的 updated_at 会前移
                 $stamp = [DateTimeOffset]::Parse($asset.updated_at, $invariant)
                 if ($stamp -gt $localTime) { $localTime = $stamp }
               }
@@ -88,7 +87,7 @@ jobs:
           if ($event -eq 'workflow_dispatch') {
             $need = $true; $reason = '手动触发，强制构建'
           } elseif ($event -eq 'push') {
-            $need = $true; $reason = '配置或引擎代码有提交，强制构建'
+            $need = $true; $reason = '仓库有提交，强制构建'
           } elseif (-not $upstreamTime) {
             $need = $true; $reason = '上游时间未知，保守构建'
           } elseif (-not $localTime) {
@@ -134,8 +133,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Cargo.lock 来自上游 workspace，含未启用的 GUI crate 条目；
-          # cargo 首次构建会自动裁剪，因此这里不加 --locked。
+          # Cargo.lock 沿用上游 workspace，残留的 GUI crate 条目由 cargo 首次构建自动裁剪，
+          # 所以这里不加 --locked。
           cargo build --release -p portable-builder
           if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
           $engine = (Resolve-Path 'target/release/portable-builder.exe').Path
@@ -152,8 +151,8 @@ jobs:
           & $env:CPB_ENGINE --config $env:CONFIG --workdir . --builder-dir . check-targets $env:TARGETS
           if ($LASTEXITCODE -ne 0) { throw 'check-targets failed' }
 
-      # 时间判定为「需要构建」时，把引擎的更新标记强制打开，
-      # 让同版本的重新发布也能走完整的打包与发布流程。
+      # 引擎只认 {PREFIX}_UPDATE（schedule 下会自行判定“无需更新”），
+      # 时间判定既然说要构建，就把更新标记强制打开。
       - name: Apply build gate
         if: env.NEED_BUILD == 'true'
         shell: pwsh

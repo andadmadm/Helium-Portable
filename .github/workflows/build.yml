@@ -12,7 +12,9 @@ on:
     branches: [main]
     paths:
       - 'browser.json'
-      - 'chrome++/**'
+      # 不能写 'chrome++/**'：路径过滤按 extglob 解析，连续的 + 会让 GitHub
+      # 判定整个 workflow 非法（Invalid Argument - invalid paths patterns）。
+      - 'chrome++/*'
       - 'setdll/**'
       - 'crates/**'
       - 'Cargo.toml'

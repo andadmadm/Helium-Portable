@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+# 只保留构建引擎（CLI），不含 Tauri 图形界面。
+# Keep only the build engine CLI; the Tauri GUI (builder-app) is not needed here.
+members = ["crates/portable-builder"]
+
+[workspace.package]
+edition = "2021"
+version = "2.0.0"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1

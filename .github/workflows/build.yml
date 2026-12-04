@@ -10,17 +10,12 @@ on:
     - cron: '23 */3 * * *'
   push:
     branches: [main]
-    paths:
-      - 'browser.json'
-      # 不能写 'chrome++/**'：路径过滤按 extglob 解析，连续的 + 会让 GitHub
-      # 判定整个 workflow 非法（Invalid Argument - invalid paths patterns）。
-      - 'chrome++/*'
-      - 'setdll/**'
-      - 'crates/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '开始.bat'
-      - '.github/workflows/build.yml'
+    # 这里不能用 paths 白名单：目录名 chrome++ 里的连续 + 会被当成 extglob 语法，
+    # GitHub 会直接判定整个 workflow 非法（failed to parse workflow）。
+    # 因此反过来只忽略纯文档改动，其余任何提交都触发一次验证构建。
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
 
 permissions:
   contents: write

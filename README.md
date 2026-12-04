@@ -71,6 +71,7 @@ $engine = "target\release\portable-builder.exe"
 - **换渠道**：`browser.json` 的 `provider.channel` 支持 `stable` / `prerelease` / `latest`，当前 `stable`。
 - **改 Chrome++ 参数**：只改 `chrome++/chrome++.override.ini`。覆盖层只写与基线不同的键，上游新增键会自动合并；写错键名会直接构建失败（故意的，Chrome++ 会静默忽略拼错的键）。
 - **升级引擎**：用 `Piracola/ChromiumPortable` 的 `crates/portable-builder` 与 `setdll/` 整目录替换。本仓库的引擎已裁掉两样东西——上游的迁移黄金样本（`_migration/`）和全部单元测试（约 4300 行，全部依赖那些样本），以及只为 `prepare-target` 服务的 `catalog/`。**要跑测试请回上游仓库。**
+- **升级 Chrome++ / setdll**：从 <https://github.com/Bush2021/chrome_plus/releases/latest> 下载 `setdll.7z`，只取其中三个文件替换 `setdll/` 下的 `setdll-x64.exe`、`version-x64.dll`、`chrome++.ini`，再把 `setdll/version.txt` 改成对应版本号（它决定 Release 正文里的 Chrome++ 版本）。当前是 1.20.2。
 - **`Cargo.lock`**：沿用上游 workspace，里面残留的 GUI crate 条目会被 cargo 首次构建自动裁掉，因此流水线不加 `--locked`。
 - **不要给 `on.push` 加 `paths` 白名单**：目录名 `chrome++` 里的连续 `+` 会被按 extglob 解析，GitHub 会判定整个 workflow 非法（`invalid paths patterns`），现在用的是 `paths-ignore`。
 
